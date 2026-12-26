@@ -15,13 +15,13 @@ Every service deploys into one per-service tree on the host:
 /srv/services/<name>/
   releases/<YYYYMMDD-HHMMSS>/      # immutable release: bin/ + public/ + REVISION
   current -> releases/<rev>        # symlink to the active release
-  config/service.env               # secrets, root:root, 0600
+  config/service.env               # secrets, root:art, 0640
   config/<name>.service            # systemd unit; symlinked into /etc/systemd/system
   config/Caddyfile                 # site routes; imported by the main Caddyfile
   data/                            # SQLite and other mutable data, <name>:<name>, 0700
 ```
 
-Deploy = build a self-sufficient binary in the dev checkout (`build.lisp` + Deploy
+Deploy = build a self-sufficient binary in the dev checkout (`40ants-builder` + Deploy
 library), install it as a new timestamped revision, atomically flip `current`,
 `systemctl restart`. Rollback = flip `current` back and restart. Nothing else
 changes: `config/` and `data/` survive deploys as-is.
@@ -74,14 +74,21 @@ binary to `roswell/*-prod` inside the dev tree) — prod must not depend on
 
    ```bash
    export PATH=/home/art/.local/bin:/home/art/.roswell/bin:$PATH
-   qlot exec ros -L sbcl-bin/<pinned-version> run -- --non-interactive --load build.lisp
+   lake build
    ```
 
-   `build.lisp` (convention) registers local systems, quickloads everything that
-   must end up in the image, applies project quirks, and ends with
-   `asdf:make :<name>`. The Deploy library produces `bin/<name>` + `bin/*.so` —
-   all native libs load relative to the executable, so the release works under
-   full sandboxing. `bin/` always travels as a whole directory.
+   `lake build` runs the build through the `40ants-builder` library in a fresh
+   Roswell process inside the project's Qlot environment (the direct equivalent:
+   `qlot exec ros -L sbcl-bin/<pinned-version> run -- --non-interactive --eval
+   '(ql:quickload :40ants-builder)' --eval '(40ants-builder:build :<name>)'`).
+   The builder registers local systems (`local-deps.lisp` in the project
+   root), quickloads
+   everything that must end up in the image, applies the CCL/ECL quirks, pins the
+   ASDF version of the built system with the git commit (reported by
+   `bin/<name> --version`), and ends with the Deploy image dump. Deploy produces
+   `bin/<name>` + `bin/*.so` — all native libs load relative to the executable,
+   so the release works under full sandboxing. `bin/` always travels as a whole
+   directory.
 
 2. **Install the release** (as root; releases are root-owned):
 
@@ -142,7 +149,10 @@ sudo install -d -o <name> -g <name> -m 0700 /srv/services/<name>/data
 # deploy first release (scenario above), then create the env file
 # (migrate secrets from their old /etc location; never print contents):
 sudo touch /srv/services/<name>/config/service.env
-sudo chmod 0600 /srv/services/<name>/config/service.env
+sudo chgrp art /srv/services/<name>/config/service.env
+sudo chmod 0640 /srv/services/<name>/config/service.env
+# 0640 root:art: у art и так есть passwordless sudo, а lake dbshell и
+# dbdump-* читают DB_*-настройки из этого файла без sudo.
 sudo $EDITOR /srv/services/<name>/config/service.env
 sudo ln -s /srv/services/<name>/config/<name>.service /etc/systemd/system/<name>.service
 sudo systemctl daemon-reload && sudo systemctl enable --now <name>
@@ -203,20 +213,20 @@ deploys, or you hit Let's Encrypt rate limits.
     | grep -oE "/home/[^ ]*\.so" | sort -u   # offending absolute paths
   ```
 
-  Fix by rebuilding with Deploy (`build.lisp`), not by bind-mounting caches.
+  Fix by rebuilding with Deploy (`lake build` / 40ants-builder), not by bind-mounting caches.
 
 ## Quick Reference
 
 | Task | Command / path |
 |---|---|
 | New revision name | `date -u +%Y%m%d-%H%M%S` (UTC) |
-| Build on host | `qlot exec ros -L sbcl-bin/<pin> run -- --non-interactive --load build.lisp` |
+| Build on host | `lake build` (or `qlot exec ros -L sbcl-bin/<pin> run -- --non-interactive --eval '(ql:quickload :40ants-builder)' --eval '(40ants-builder:build :<name>)'` |
 | Flip `current` | `ln -s releases/$rev …/current.tmp && sudo mv -Tf …/current.tmp …/current` |
 | Deploy lifecycle | build → install release → flip → restart → verify → cleanup (keep 3, never current) |
 | Service ops | `systemctl status/restart <name>`; `journalctl -u <name> -f` |
 | Logs | service → journald (stdout/stderr); access → `/var/log/caddy/` |
 | Caddy check | `sudo -u caddy caddy validate --config /etc/caddy/Caddyfile` |
-| Secrets | `config/service.env`, root:root 0600; never print, never overwrite from repo examples |
+| Secrets | `config/service.env`, root:art 0640; never print, never overwrite from repo examples |
 | Backups | SQLite: `sqlite3 … "VACUUM INTO '…'"`; PostgreSQL (Docker): `docker exec … pg_dump` |
 
 ## Common Mistakes
@@ -229,7 +239,7 @@ deploys, or you hit Let's Encrypt rate limits.
 | `caddy validate` as root | Validate as `caddy` user; root creates unopenable log files |
 | Wiping `/var/lib/caddy` on deploys | It holds LE certificates; republishing hits rate limits |
 | Copying nginx `proxy_set_header`/timeouts into Caddy | Caddy sets `X-Forwarded-*` itself; add timeouts only deliberately |
-| Fixing missing libs with bind-mounts of `/home/art` caches | Rebuild via `build.lisp` so Deploy bundles `.so` into `bin/` |
+| Fixing missing libs with bind-mounts of `/home/art` caches | Rebuild via `lake build` (40ants-builder) so Deploy bundles `.so` into `bin/` |
 | Editing remote unit/env with `sed` over SSH | Edit locally, `scp`, then `daemon-reload`/`restart` |
 | Keeping env vars inside the unit text | Only `EnvironmentFile=config/service.env` |
 

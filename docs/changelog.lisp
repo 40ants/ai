@@ -8,7 +8,12 @@
          "* Documented the Qlot dist snapshot trap in the Rove testing skill: when the
 project itself is published through a pinned dist, `qlot exec` may resolve the
 project's own systems from that snapshot, so new tests silently never run.
-Register the checkout via `asdf:initialize-source-registry` before quickloading.")
+Register the checkout via `asdf:initialize-source-registry` before quickloading.
+* Upstreamed the deploy skill's current build flow: 40ants-builder invoked via
+`lake build` instead of the retired build.lisp convention, with the local
+systems registry, ASDF version pinning and the CCL/ECL quirks described.
+Also documented the service.env permissions scheme (root:art 0640), which lets
+lake dbshell and dbdump-* read DB settings without sudo.")
   (0.5.0 2026-11-04
          "* Connected the skill suites to the separately versioned evaluation library.
 * Kept fixture environments, calibration tests and skill-specific assertions local.
