@@ -79,6 +79,33 @@ does not validate newly added tests. A deliberately broken implementation must
 make the test command exit nonzero; a dependency/load failure is a different
 problem and does not prove the assertions caught that broken behavior.
 
+### Make `qlot exec` test the checkout, not the dist snapshot
+
+When the project itself is distributed through a dist pinned in `qlfile.lock`
+(ultralisp, quicklisp), `qlot exec` may resolve the project's own systems from
+that snapshot instead of the checkout. The symptom is silent: `asdf:test-system`
+runs an older suite set, and a brand-new subsystem answers
+`Component "myapp-tests/foo" not found`.
+
+Confirm which asd file is actually used before trusting a green run:
+
+```lisp
+(asdf:system-source-file (asdf:find-system "myapp-tests"))
+;; must point into the checkout, not .qlot/dists/...
+```
+
+Register the checkout explicitly before quickloading:
+
+```lisp
+(asdf:initialize-source-registry
+  (list :source-registry
+        (list :directory (uiop:getcwd))
+        :inherit-configuration))
+```
+
+`:inherit-configuration` takes no value — a trailing `t` is parsed as a bogus
+directive (`Invalid source registry T`).
+
 ### Capturing per-assertion output from the REPL
 `rove:run-test` prints its report to `*standard-output*` and returns a different value. Wrap it to see the per-assertion output:
 ```lisp
@@ -136,6 +163,7 @@ convention with an explicit import.
 | `rove:run-test` output not visible | Wrap in `(with-output-to-string (*standard-output*) ...)` |
 | Cannot reference `%helper` from tests | Use `myapp/foo::%helper` and declare the source package dependency; follow explicit project export conventions |
 | New test file not picked up | Add it to the test system's ASDF components |
+| `qlot exec` run is green but new tests never execute, or `Component not found` | Check `(asdf:system-source-file (asdf:find-system "myapp-tests"))`; register the checkout with `asdf:initialize-source-registry` |
 
 ## Related skills
 For running these from a live image: **using-common-lisp-repl**. For test-code style: **writing-common-lisp**.

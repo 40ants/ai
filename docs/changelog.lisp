@@ -4,6 +4,11 @@
 (in-package #:40ants-ai-skills-docs/changelog)
 
 (defchangelog (:ignore-words ("ASDF" "API" "APM" "Codex" "OpenCode" "Promptfoo" "MCP" "Qlot" "UIOP" "Serapeum" "JSON"))
+  (unreleased
+         "* Documented the Qlot dist snapshot trap in the Rove testing skill: when the
+project itself is published through a pinned dist, `qlot exec` may resolve the
+project's own systems from that snapshot, so new tests silently never run.
+Register the checkout via `asdf:initialize-source-registry` before quickloading.")
   (0.5.0 2026-11-04
          "* Connected the skill suites to the separately versioned evaluation library.
 * Kept fixture environments, calibration tests and skill-specific assertions local.
